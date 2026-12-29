@@ -1,18 +1,22 @@
 import os
+import json
 import requests
 import pandas as pd
 
+from pathlib import Path
 from datetime import datetime, timezone
 from evidently import Report
 from evidently.metrics import ValueDrift
+
+ROOT = Path(__file__).resolve().parent.parent
 
 API_URL = os.getenv(
     "TICKETROUTER_API_URL",
     "https://ticketrouter-api-tqmn.onrender.com/api/tickets"
 )
 
-REFERENCE_PATH = "/content/ticketrouter/reference_monitoring.csv"
-REPORT_DIR = "/content/ticketrouter/reports"
+REFERENCE_PATH = ROOT / "reference_monitoring.csv"
+REPORT_DIR = ROOT / "reports"
 
 
 def fetch_production_tickets():
@@ -41,7 +45,7 @@ def fetch_production_tickets():
 
 
 def run_monitoring():
-    os.makedirs(REPORT_DIR, exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
     reference = pd.read_csv(REFERENCE_PATH)
     current = fetch_production_tickets()
@@ -57,15 +61,30 @@ def run_monitoring():
     )
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    html_path = f"{REPORT_DIR}/drift_report_{timestamp}.html"
-    snapshot.save_html(html_path)
 
-    print("Reference records:", len(reference))
-    print("Production records:", len(current))
-    print("Monitoring report created:", html_path)
-    print("Note: Numerical feature drift only; queue drift is not evaluated.")
+    html_path = REPORT_DIR / f"drift_report_{timestamp}.html"
+    json_path = REPORT_DIR / f"monitoring_status_{timestamp}.json"
 
-    return snapshot
+    snapshot.save_html(str(html_path))
+
+    output = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "status": "REPORT GENERATED",
+        "reference_records": len(reference),
+        "current_records": len(current),
+        "monitored_features": ["text_length", "word_count"],
+        "html_report": html_path.name,
+        "note": "See HTML report for individual drift results."
+    }
+
+    with open(json_path, "w") as f:
+        json.dump(output, f, indent=2)
+
+    print(json.dumps(output, indent=2))
+    print("HTML report:", html_path)
+    print("JSON report:", json_path)
+
+    return output
 
 
 if __name__ == "__main__":
